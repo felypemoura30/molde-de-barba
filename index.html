@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Molde de barba</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=Barlow:wght@400;500;600&display=swap">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/",
+  "mediapipe": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/vision_bundle.mjs"
+} }
+</script>
+<style>
+  :root { --esmalte: #e6eff1; --louca: #fbfdfd; --tinta: #0d2b35; --suave: #4a6871; --barbicida: #076b87; --corte: #e0233b; --risco: #bfd2d7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--esmalte); color: var(--tinta); font: 400 16px/1.45 Barlow, "Segoe UI", sans-serif; }
+  h1, h2 { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-weight: 600; margin: 0; text-wrap: balance; }
+  h1 { font-size: 2.25rem; line-height: 1; }
+  h2 { font-size: 1.375rem; line-height: 1.2; }
+  p { margin: 0; }
+  main { display: grid; gap: 20px; padding: 20px; max-width: 1560px; margin: auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 320px; align-items: start; }
+  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; }
+  header p { color: var(--suave); }
+  .palco { position: relative; height: min(68vh, 720px); min-height: 340px; border-radius: 6px; overflow: hidden; background: var(--tinta); color: #cfe0e5; display: grid; place-items: center; }
+  .palco > p { padding: 32px; max-width: 36ch; text-align: center; }
+  .palco video, .palco canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  video { transform: scaleX(-1); }
+  .acoes { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 12px; align-items: center; }
+  button, .botao { font: 600 1rem Barlow, "Segoe UI", sans-serif; padding: 10px 18px; border-radius: 6px; border: 2px solid var(--barbicida); background: transparent; color: var(--barbicida); cursor: pointer; }
+  button.cheio { background: var(--barbicida); color: #fff; }
+  button:disabled { border-color: var(--risco); background: var(--risco); color: var(--suave); cursor: not-allowed; }
+  :is(button, input):focus-visible, .botao:focus-within { outline: 3px solid var(--corte); outline-offset: 2px; }
+  .legenda { color: var(--suave); font-size: .9375rem; }
+  .legenda i { display: inline-block; width: 26px; vertical-align: middle; margin-right: 6px; border-top: 3px solid var(--corte); }
+  .legenda i.boca { border-top: 3px dashed var(--barbicida); margin-left: 14px; }
+  aside { background: var(--louca); border-radius: 6px; padding: 18px; display: grid; gap: 14px; }
+  fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 12px; }
+  legend { padding: 0; margin-bottom: 10px; }
+  #vistas { display: flex; flex-wrap: wrap; gap: 4px 14px; font-weight: 600; }
+  #vistas:disabled { opacity: .6; }
+  #foto.marcar { cursor: crosshair; touch-action: none; }
+  aside label { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; }
+  aside output { font-weight: 600; font-variant-numeric: tabular-nums; }
+  input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--barbicida); margin: 0; height: 24px; }
+  input[type=number] { width: 92px; font: 600 1rem Barlow, "Segoe UI", sans-serif; padding: 6px 8px; border: 1px solid var(--suave); border-radius: 4px; color: inherit; background: #fff; }
+  aside hr { border: 0; border-top: 1px solid var(--risco); width: 100%; margin: 4px 0; }
+  .dica { color: var(--suave); font-size: .9375rem; }
+  #aviso { grid-column: 1 / -1; padding: 12px 16px; border-radius: 6px; background: var(--louca); border-left: 6px solid var(--barbicida); }
+  #aviso.erro { border-color: var(--corte); }
+  [hidden] { display: none !important; }
+  @media (max-width: 1180px) { main { grid-template-columns: 1fr 1fr; } aside { grid-column: 1 / -1; } }
+  @media (max-width: 720px) { main { grid-template-columns: minmax(0, 1fr); padding: 14px; } .palco { height: 62vh; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Molde de barba</h1>
+    <p>Tire uma foto do rosto, ajuste a linha de corte e imprima o molde.</p>
+  </header>
+  <p id="aviso" role="status">Fique a uns 50 cm da câmera, de frente, com a boca fechada e luz no rosto. Se enviar uma foto pronta, use a original, sem recorte.</p>
+
+  <section aria-label="Foto">
+    <div class="palco">
+      <p id="semFoto">Sua foto aparece aqui com a linha de corte desenhada por cima.</p>
+      <video id="video" playsinline muted hidden></video>
+      <canvas id="foto" hidden aria-label="Foto com a linha de corte do molde"></canvas>
+    </div>
+    <div class="acoes">
+      <fieldset id="vistas" aria-label="Foto em uso">
+        <label><input type="radio" name="vista" value="frente" checked> De frente</label>
+        <label><input type="radio" name="vista" value="perfil" disabled> De perfil</label>
+      </fieldset>
+      <button id="camera" class="cheio">Abrir câmera</button>
+      <label class="botao">Enviar foto<input id="arquivo" type="file" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px"></label>
+      <span class="legenda"><i></i>Linha de corte<i class="boca"></i>Abertura da boca</span>
+    </div>
+  </section>
+
+  <section aria-label="Molde em 3D">
+    <div class="palco" id="palco3d"><p id="semMolde">O molde aparece aqui depois da foto. Arraste para girar e role para aproximar.</p></div>
+    <div class="acoes">
+      <button id="baixar" class="cheio" disabled>Baixar STL</button>
+      <label><input id="verRosto" type="checkbox" checked> Mostrar rosto</label>
+      <span class="legenda" id="tamanho"></span>
+    </div>
+  </section>
+
+  <aside>
+    <fieldset id="ajustes" disabled><legend><h2>Ajustes do molde</h2></legend></fieldset>
+    <hr>
+    <fieldset id="medidas" disabled>
+      <legend><h2>Medidas do rosto</h2></legend>
+      <p class="dica">Estimadas pela foto. Meça com uma régua e corrija antes de imprimir: é isso que garante o encaixe.</p>
+      <label>Entre as pupilas (mm)<input type="number" name="pupilas" min="45" max="80" step="0.5"></label>
+      <label>De orelha a orelha (mm)<input type="number" name="largura" min="100" max="200" step="1"></label>
+      <label>Do queixo à orelha, de perfil (mm)<input type="number" name="profundidade" min="35" max="130" step="1"></label>
+      <label>Do queixo à dobra do pescoço, de perfil (mm)<input type="number" name="pescoco" min="15" max="80" step="1"></label>
+    </fieldset>
+    <hr>
+    <p class="dica">Embaixo do queixo é só uma estimativa até você enviar a foto de perfil.</p>
+    <p class="dica">O STL sai em milímetros, com parede de 2 mm e o lado do pescoço para baixo. Ative os suportes no fatiador e lixe as bordas antes de encostar na pele.</p>
+  </aside>
+</main>
+
+<script src="molde.js"></script>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const avisar = (texto, erro = false) => { $('aviso').textContent = texto; $('aviso').classList.toggle('erro', erro); };
+
+const CONTROLES = [
+  ['folgaLateral', 'Folga nos lados da boca', 0, 12, 0.5],
+  ['folgaVertical', 'Folga acima e abaixo da boca', 0, 8, 0.5],
+  ['anel', 'Largura do anel (cobre o bigode)', 4, 14, 0.5],
+  ['faixa', 'Altura da faixa acima da mandíbula', 8, 30, 1],
+  ['descida', 'Quanto entra por baixo do queixo', 5, 45, 1],
+  ['curva', 'Inclinação por baixo do queixo (0° = reto)', 0, 100, 1, '°'],
+  ['orelha', 'Altura junto à orelha', 10, 60, 1],
+  ['folgaPele', 'Espaço para o volume da barba', 0, 6, 0.5],
+];
+const medida = (v, unidade = ' mm') => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + unidade;
+const ajustes = { ...AJUSTES_PADRAO }, definir = {};
+for (const [nome, rotulo, min, max, step, unidade] of CONTROLES) {
+  const label = document.createElement('label');
+  label.innerHTML = `<span>${rotulo}</span><output>${medida(ajustes[nome], unidade)}</output><input type="range" min="${min}" max="${max}" step="${step}" value="${ajustes[nome]}">`;
+  definir[nome] = (v) => {
+    label.lastChild.value = v;
+    ajustes[nome] = +label.lastChild.value;
+    label.querySelector('output').textContent = medida(ajustes[nome], unidade);
+  };
+  label.lastChild.oninput = (e) => { definir[nome](e.target.value); agendar(); };
+  $('ajustes').append(label);
+}
+
+let THREE, OrbitControls, STLExporter, detector, FaceLandmarker;
+let foto, rosto, calibrado, superficie, molde; // foto: canvas original, sem desenho
+let vista = 'frente', perfil; // perfil: { foto, marcas: [[x, y], …], medida }
+let medido; // últimas medidas automáticas, da foto de frente ou de perfil
+const MARCAS = ['no canto de fora do olho', 'onde a orelha começa, na altura do canal do ouvido',
+  'no ponto mais baixo do queixo, na pele e não na ponta da barba', 'na dobra entre o queixo e o pescoço'];
+const campos = () => [...$('medidas').querySelectorAll('input')];
+
+// ---------- 3D ----------
+let renderer, cena, cam3d, orbita, malha, malhaRosto;
+async function prepararBibliotecas() {
+  if (detector) return;
+  avisar('Carregando o detector de rosto. Na primeira vez leva alguns segundos.');
+  let FilesetResolver;
+  [THREE, { OrbitControls }, { STLExporter }, { FaceLandmarker, FilesetResolver }] = await Promise.all([
+    import('three'), import('three/addons/controls/OrbitControls.js'),
+    import('three/addons/exporters/STLExporter.js'), import('mediapipe'),
+  ]);
+  const wasm = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm');
+  detector = await FaceLandmarker.createFromOptions(wasm, {
+    baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task' },
+    runningMode: 'IMAGE', numFaces: 1,
+  });
+}
+
+function prepararCena() {
+  if (renderer) return;
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(devicePixelRatio);
+  renderer.setClearColor(0x0d2b35);
+  $('palco3d').append(renderer.domElement);
+  $('semMolde').hidden = true;
+  cena = new THREE.Scene();
+  cena.add(new THREE.HemisphereLight(0xffffff, 0x35525c, 2));
+  const luz = new THREE.DirectionalLight(0xffffff, 2.5);
+  luz.position.set(-120, 160, 200);
+  cena.add(luz);
+  cam3d = new THREE.PerspectiveCamera(30, 1, 10, 2000);
+  cam3d.position.set(190, -20, 420);
+  orbita = new OrbitControls(cam3d, renderer.domElement);
+  orbita.target.set(0, -50, 30);
+  orbita.addEventListener('change', desenhar3d);
+  malha = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: 0xff7a2f, roughness: 0.55, flatShading: true }));
+  malhaRosto = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: 0xb9ced4, roughness: 0.9, side: THREE.DoubleSide }));
+  cena.add(malha, malhaRosto);
+  new ResizeObserver(() => {
+    const { clientWidth: w, clientHeight: h } = $('palco3d');
+    renderer.setSize(w, h, false);
+    cam3d.aspect = w / h;
+    cam3d.updateProjectionMatrix();
+    desenhar3d();
+  }).observe($('palco3d'));
+}
+const desenhar3d = () => renderer.render(cena, cam3d);
+
+// ---------- Molde ----------
+function refazerRosto() {
+  const medidas = Object.fromEntries(campos().map((i) => [i.name, i.valueAsNumber]));
+  if (!campos().every((i) => i.reportValidity() && i.value)) return;
+  calibrado = calibrar(rosto, medidas);
+  ajustes.pescoco = medidas.pescoco;
+  if (perfil?.medida) perfil.medida = medirPerfil(perfil.marcas, perfil.foto.width, perfil.foto.height, calibrado.pontos);
+  superficie = criarSuperficie(calibrado.pontos);
+  // A malha do MediaPipe vem como lista de arestas; cada três formam um triângulo.
+  const tri = FaceLandmarker.FACE_LANDMARKS_TESSELATION.map((a) => a.start);
+  malhaRosto.geometry.dispose();
+  malhaRosto.geometry = new THREE.BufferGeometry().setIndex(tri)
+    .setAttribute('position', new THREE.Float32BufferAttribute(calibrado.pontos.flat(), 3));
+  malhaRosto.geometry.computeVertexNormals();
+  refazerMolde();
+}
+
+function refazerMolde() {
+  molde = criarMolde(superficie, ajustes);
+  malha.geometry.dispose();
+  malha.geometry = new THREE.BufferGeometry().setIndex(molde.indices)
+    .setAttribute('position', new THREE.BufferAttribute(molde.posicoes, 3));
+  malha.geometry.computeVertexNormals();
+  malha.geometry.computeBoundingBox();
+  const t = malha.geometry.boundingBox.getSize(new THREE.Vector3());
+  $('tamanho').textContent = `Peça: ${t.x.toFixed(0)} × ${t.z.toFixed(0)} × ${t.y.toFixed(0)} mm`;
+  desenhar3d();
+  desenharFoto();
+  $('baixar').disabled = false;
+}
+
+let agendado;
+function agendar() {
+  if (!superficie || agendado) return;
+  agendado = requestAnimationFrame(() => { agendado = null; refazerMolde(); });
+}
+
+function desenharFoto() {
+  const imagem = vista === 'perfil' ? perfil?.foto : foto;
+  if (!imagem) return;
+  const c = $('foto'), g = c.getContext('2d');
+  c.width = imagem.width; c.height = imagem.height;
+  g.drawImage(imagem, 0, 0);
+  const traco = Math.max(c.width, c.height) / 320;
+  g.lineWidth = traco; g.lineJoin = g.lineCap = 'round';
+  if (molde) (vista === 'perfil' ? desenharPerfil : desenharFrente)(g, traco);
+}
+
+function desenharPerfil(g, traco) {
+  if (perfil.medida) {
+    const linha = (pontos) => {
+      g.beginPath();
+      for (const p of pontos) g.lineTo(...perfil.medida.paraPixel(p));
+      g.stroke();
+    };
+    g.strokeStyle = '#e0233b'; linha(molde.contornos[0]); linha(molde.meio);
+    g.setLineDash([traco * 3, traco * 2]);
+    g.strokeStyle = '#3fc3e0'; linha(molde.contornos[1]);
+    g.setLineDash([]);
+  }
+  g.font = `600 ${traco * 9}px Barlow, "Segoe UI", sans-serif`;
+  perfil.marcas.forEach(([x, y], i) => {
+    // Cruz no ponto exato, número ao lado para não tapar a pele.
+    for (const [cor, largura] of [['#0d2b35', 2.2], ['#fff', 1]]) {
+      g.strokeStyle = cor; g.lineWidth = traco * largura;
+      g.beginPath();
+      g.moveTo(x - traco * 5, y); g.lineTo(x + traco * 5, y);
+      g.moveTo(x, y - traco * 5); g.lineTo(x, y + traco * 5);
+      g.stroke();
+    }
+    g.strokeStyle = '#0d2b35'; g.lineWidth = traco * 2;
+    g.strokeText(i + 1, x + traco * 5, y - traco * 5);
+    g.fillStyle = '#fff'; g.fillText(i + 1, x + traco * 5, y - traco * 5);
+  });
+}
+
+function desenharFrente(g, traco) {
+  const caminhos = molde.contornosFoto.map((volta) => {
+    const cam = new Path2D();
+    for (const p of volta) cam.lineTo(...rosto.paraPixel(calibrado.voltar(p)));
+    cam.closePath();
+    return cam;
+  });
+  const area = new Path2D();
+  caminhos.forEach((k) => area.addPath(k));
+  g.fillStyle = 'rgba(255, 255, 255, .28)';
+  g.fill(area, 'evenodd');
+  g.strokeStyle = '#e0233b'; g.stroke(caminhos[0]);
+  g.setLineDash([traco * 3, traco * 2]);
+  g.strokeStyle = '#3fc3e0'; g.stroke(caminhos[1]);
+}
+
+async function analisar(fonte, w, h) {
+  const k = Math.min(1, 1600 / Math.max(w, h));
+  const nova = document.createElement('canvas');
+  nova.width = Math.round(w * k); nova.height = Math.round(h * k);
+  nova.getContext('2d').drawImage(fonte, 0, 0, nova.width, nova.height);
+  if (vista === 'perfil') {
+    perfil = { foto: nova, marcas: [] };
+    usarPerfil();
+    return true;
+  }
+  const [marcos] = detector.detect(nova).faceLandmarks;
+  if (!marcos) return void avisar('Não encontrei um rosto nessa imagem. Tente de frente, com mais luz e o rosto inteiro no quadro.', true);
+
+  foto = nova;
+  perfil = null; // as marcas valem só para o rosto com que foram medidas
+  medido = rosto = medirRosto(marcos, foto.width, foto.height);
+  definir.curva(AJUSTES_PADRAO.curva);
+  for (const i of campos()) {
+    i.value = rosto[i.name].toFixed(i.name === 'pupilas' ? 1 : 0);
+    i.step = 'any'; delete i.dataset.corrigido;
+  }
+  $('ajustes').disabled = $('medidas').disabled = false;
+  document.querySelector('[value=perfil]').disabled = false;
+  prepararCena();
+  refazerRosto();
+
+  const problemas = [];
+  if (Math.abs(rosto.giro) > 10) problemas.push('o rosto está virado para o lado');
+  if (Math.abs(rosto.inclinacao) > 15) problemas.push('a cabeça está inclinada para cima ou para baixo');
+  if (rosto.distancia < 330) problemas.push('a câmera está perto demais');
+  if (problemas.length) avisar(`Molde gerado, mas ${problemas.join(' e ')}. Refaça a foto para um encaixe melhor.`, true);
+  else avisar('Molde pronto. Ajuste até a linha vermelha seguir a barba que você quer manter. Depois escolha De perfil para medir embaixo do queixo.');
+  return true;
+}
+
+// ---------- Foto de perfil ----------
+function usarPerfil() {
+  const { marcas, foto: { width, height } } = perfil;
+  if (marcas.length < MARCAS.length) return avisar(`Marca ${marcas.length + 1} de ${MARCAS.length}: clique ${MARCAS[marcas.length]}.`);
+  const m = medirPerfil(marcas, width, height, calibrado.pontos);
+  const novos = campos().filter((i) => i.name in m);
+  if (!(m.curva >= 20 && m.curva <= 110) || !novos.every((i) => m[i.name] >= +i.min && m[i.name] <= +i.max)) {
+    perfil.medida = null;
+    desenharFoto();
+    return avisar('As marcas não combinam com a foto de frente. Arraste cada uma para o lugar certo ou refaça a foto bem de lado.', true);
+  }
+  for (const i of novos) { i.value = m[i.name].toFixed(0); delete i.dataset.corrigido; }
+  medido = Object.fromEntries(campos().map((i) => [i.name, i.valueAsNumber]));
+  definir.curva(Math.round(m.curva));
+  perfil.medida = m;
+  refazerRosto();
+  if (m.distancia < 330) return avisar('Perfil medido, mas a câmera estava perto demais ou com zoom. Refaça a foto a uns 50 cm e sem zoom, ou confira as medidas com uma régua.', true);
+  avisar(`Perfil medido: ${medida(m.pescoco)} do queixo ao pescoço, com inclinação de ${medida(Math.round(m.curva), '°')}. A linha vermelha mostra a peça de lado; arraste as marcas para corrigir.`);
+}
+
+let arrastando = null;
+// O canvas é ajustado ao palco com sobra nas laterais: converte o clique para pixels da foto.
+function noPixel(e) {
+  const c = $('foto'), q = c.getBoundingClientRect(), k = Math.min(q.width / c.width, q.height / c.height);
+  return { x: (e.clientX - q.left - (q.width - c.width * k) / 2) / k, y: (e.clientY - q.top - (q.height - c.height * k) / 2) / k, k };
+}
+$('foto').onpointerdown = (e) => {
+  if (vista !== 'perfil') return;
+  const { x, y, k } = noPixel(e), { marcas, foto: { width, height } } = perfil;
+  const longe = marcas.map((m) => Math.hypot(m[0] - x, m[1] - y) * k), perto = longe.indexOf(Math.min(...longe));
+  if (longe[perto] < 18) arrastando = perto;
+  else if (marcas.length < MARCAS.length && x >= 0 && y >= 0 && x <= width && y <= height) arrastando = marcas.push([x, y]) - 1;
+  else return;
+  $('foto').setPointerCapture(e.pointerId);
+  desenharFoto();
+};
+$('foto').onpointermove = (e) => {
+  if (arrastando === null) return;
+  const { x, y } = noPixel(e), { width, height } = perfil.foto;
+  perfil.marcas[arrastando] = [Math.min(width, Math.max(0, x)), Math.min(height, Math.max(0, y))];
+  desenharFoto();
+};
+$('foto').onpointerup = $('foto').onpointercancel = () => {
+  if (arrastando === null) return;
+  arrastando = null;
+  usarPerfil();
+};
+
+// ---------- Entradas ----------
+function mostrar() {
+  const aberta = !!$('video').srcObject, imagem = vista === 'perfil' ? perfil?.foto : foto;
+  $('video').hidden = !aberta;
+  $('foto').hidden = aberta || !imagem;
+  $('foto').classList.toggle('marcar', vista === 'perfil');
+  $('semFoto').hidden = aberta || !!imagem;
+  $('semFoto').textContent = vista === 'perfil'
+    ? 'Envie uma foto bem de lado, com um olho só aparecendo, cabeça reta, boca fechada, orelha e pescoço à mostra, a uns 50 cm e sem zoom. Serve qualquer um dos lados.'
+    : 'Sua foto aparece aqui com a linha de corte desenhada por cima.';
+  $('camera').textContent = aberta ? 'Capturar' : 'Abrir câmera';
+  desenharFoto();
+}
+function pararCamera() {
+  $('video').srcObject?.getTracks().forEach((t) => t.stop());
+  $('video').srcObject = null;
+  mostrar();
+}
+$('vistas').onchange = (e) => {
+  vista = e.target.value;
+  pararCamera();
+  if (vista === 'perfil' && perfil?.marcas.length < MARCAS.length) usarPerfil(); // repete a instrução
+};
+
+async function tentar(acao, falha) {
+  $('camera').disabled = $('arquivo').disabled = $('vistas').disabled = true;
+  try { await acao(); } catch (e) { console.error(e); avisar(falha(e), true); }
+  $('camera').disabled = $('arquivo').disabled = $('vistas').disabled = false;
+}
+const semInternet = 'Não consegui carregar o detector de rosto. Confira a internet e tente de novo.';
+
+$('camera').onclick = () => tentar(async () => {
+  const video = $('video');
+  if (video.srcObject) { // já aberta: captura
+    // De lado não dá para ver a tela: conta 5 s para a pessoa se virar.
+    if (vista === 'perfil') for (let n = 5; n; n--) {
+      $('camera').textContent = `Vire de lado: ${n}`;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    if (await analisar(video, video.videoWidth, video.videoHeight)) pararCamera();
+    else mostrar();
+    return;
+  }
+  await prepararBibliotecas();
+  video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 } } });
+  await video.play();
+  mostrar();
+  avisar(vista === 'perfil' ? 'Clique em Capturar e vire bem de lado, com a cabeça reta. A foto sai em 5 segundos.'
+    : 'Fique a uns 50 cm, de frente e com a boca fechada. Depois clique em Capturar.');
+}, (e) => (['NotAllowedError', 'NotFoundError', 'NotReadableError'].includes(e.name)
+  ? 'A câmera não abriu. Libere o acesso no navegador, feche outros programas que a usam ou envie uma foto.' : semInternet));
+
+$('arquivo').onchange = (e) => {
+  const [arquivo] = e.target.files;
+  if (!arquivo) return;
+  tentar(async () => {
+    await prepararBibliotecas();
+    const img = await createImageBitmap(arquivo);
+    if (await analisar(img, img.width, img.height)) pararCamera();
+    e.target.value = '';
+  }, (erro) => (erro.name === 'InvalidStateError' ? 'Não consegui abrir essa imagem. Use JPG ou PNG.' : semInternet));
+};
+
+$('medidas').onchange = (e) => {
+  e.target.dataset.corrigido = '1';
+  // Mudar a distância entre pupilas muda a escala do rosto todo, menos o que já foi medido à mão.
+  if (e.target.name === 'pupilas' && e.target.checkValidity())
+    for (const i of $('medidas').querySelectorAll('input:not([data-corrigido])'))
+      i.value = ((medido[i.name] * e.target.valueAsNumber) / medido.pupilas).toFixed(0);
+  refazerRosto();
+};
+$('verRosto').onchange = (e) => { if (malhaRosto) { malhaRosto.visible = e.target.checked; desenhar3d(); } };
+
+$('baixar').onclick = () => {
+  // Fatiador usa Z para cima: gira a peça e apoia o ponto mais baixo na mesa.
+  const g = malha.geometry.clone().rotateX(Math.PI / 2);
+  g.computeBoundingBox();
+  g.translate(0, 0, -g.boundingBox.min.z);
+  const stl = new STLExporter().parse(new THREE.Mesh(g), { binary: true });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([stl], { type: 'model/stl' }));
+  a.download = 'molde-de-barba.stl';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+</script>
+</body>
+</html>
